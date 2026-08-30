@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RoadFit – Sitzpositions-Visualisierung</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --panel: #ffffff;
+    --ink: #1c2733;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #0e7490;
+    --accent-soft: #e0f2fe;
+    --bike-a: #0e7490;
+    --bike-b: #d97706;
+    --rider-a: #334155;
+    --good: #15803d;
+    --warn: #b45309;
+    --bad: #b91c1c;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header.app {
+    background: linear-gradient(120deg, #0f3a4a, #0e7490);
+    color: #fff; padding: 18px 24px;
+  }
+  header.app h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+  header.app p { margin: 4px 0 0; opacity: .85; font-size: 13px; }
+  .layout {
+    display: grid; grid-template-columns: 330px 1fr; gap: 18px;
+    max-width: 1400px; margin: 18px auto; padding: 0 18px;
+  }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px;
+  }
+  .panel h2 {
+    margin: 0 0 12px; font-size: 13px; text-transform: uppercase;
+    letter-spacing: .8px; color: var(--muted);
+  }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  .field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .field input[type=number], .combo input {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 8px; font-size: 14px; background: #fff; color: var(--ink);
+  }
+  .field input:focus, .combo input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .auto-row { display: flex; gap: 8px; align-items: center; }
+  .auto-row input[type=number] { flex: 1; }
+  .auto-row button {
+    border: 1px solid var(--line); background: #f8fafc; border-radius: 8px;
+    padding: 7px 9px; cursor: pointer; font-size: 12px; color: var(--muted); white-space: nowrap;
+  }
+  .auto-row button:hover { border-color: var(--accent); color: var(--accent); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    flex: 1; border: 0; background: #fff; padding: 8px 4px; cursor: pointer;
+    font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--line);
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
+  .combo { position: relative; }
+  .combo-list {
+    position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px);
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    max-height: 320px; overflow-y: auto; box-shadow: 0 12px 30px rgba(15,23,42,.14);
+    display: none;
+  }
+  .combo-list.open { display: block; }
+  .combo-group {
+    padding: 7px 12px 3px; font-size: 11px; font-weight: 700; letter-spacing: .8px;
+    text-transform: uppercase; color: var(--muted); background: #f8fafc;
+    position: sticky; top: 0;
+  }
+  .combo-item { padding: 8px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .combo-item:hover, .combo-item.hl { background: var(--accent-soft); }
+  .combo-item .cat {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: #eef2f7; color: var(--muted);
+    flex: none;
+  }
+  .combo-item .cat.Race { background:#fee2e2; color:#b91c1c; }
+  .combo-item .cat.Aero { background:#ede9fe; color:#6d28d9; }
+  .combo-item .cat.Endurance { background:#dcfce7; color:#15803d; }
+  .combo-empty { padding: 12px; color: var(--muted); font-style: italic; }
+  .sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sizes button {
+    border: 1px solid var(--line); background: #fff; border-radius: 8px;
+    padding: 6px 11px; cursor: pointer; font-size: 13px; position: relative;
+  }
+  .sizes button.sel { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .sizes button.reco:not(.sel) { border-color: var(--good); color: var(--good); }
+  .sizes button .star { font-size: 10px; position: absolute; top: -7px; right: -4px; }
+  .reco-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .viz-panel { display: flex; flex-direction: column; gap: 14px; }
+  .viz-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+  .viz-head .title { font-size: 17px; font-weight: 700; }
+  .viz-head .title small { color: var(--muted); font-weight: 400; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+  .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  svg#viz { width: 100%; height: auto; background: linear-gradient(#fdfefe, #eef4f8); border-radius: 10px; border: 1px solid var(--line); }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .metric { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .metric .k { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .metric .v { font-size: 19px; font-weight: 700; margin-top: 2px; }
+  .metric .v small { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .metric .d { font-size: 11.5px; margin-top: 2px; }
+  .metric .d.good { color: var(--good); } .metric .d.warn { color: var(--warn); } .metric .d.bad { color: var(--bad); }
+  .assess { border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 14px; font-size: 13.5px; }
+  .assess ul { margin: 6px 0 0; padding-left: 18px; }
+  table.geo { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.geo th, table.geo td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.geo th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; }
+  table.geo tr.hl td { background: var(--accent-soft); font-weight: 600; }
+  .geo-wrap { overflow-x: auto; }
+  .src { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .src a { color: var(--accent); }
+  footer.app {
+    max-width: 1400px; margin: 8px auto 26px; padding: 0 18px;
+    color: var(--muted); font-size: 12px;
+  }
+  .cmp-delta { font-size: 13px; }
+  .cmp-delta table { border-collapse: collapse; width: 100%; }
+  .cmp-delta td, .cmp-delta th { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  .pill-b { color: var(--bike-b); font-weight: 700; }
+  .pill-a { color: var(--bike-a); font-weight: 700; }
+</style>
+</head>
+<body>
+<header class="app">
+  <h1>🚴 RoadFit – Sitzpositions-Visualisierung</h1>
+  <p>Körpermaße eingeben, Rennrad wählen – und die Sitzposition auf Basis der Original-Herstellergeometrie ansehen.</p>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="panel" style="margin-bottom: 14px;">
+      <h2>1 · Körpermaße</h2>
+      <div class="field">
+        <label for="in-height">Körpergröße <span class="hint">(cm)</span></label>
+        <input id="in-height" type="number" min="140" max="215" step="0.5" value="178" />
+      </div>
+      <div class="field">
+        <label for="in-inseam">Schrittlänge <span class="hint">(cm, innen: Boden bis Schritt)</span></label>
+        <div class="auto-row">
+          <input id="in-inseam" type="number" min="60" max="105" step="0.5" value="84" />
+          <button id="auto-inseam" title="Aus Körpergröße schätzen (≈ 47 %)">schätzen</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="in-torso">Oberkörperlänge <span class="hint">(cm, Schritt bis Schultergelenk)</span></label>
+        <div class="auto-row">
+          <input id="in-torso" type="number" min="40" max="75" step="0.5" value="52" />
+          <button id="auto-torso" title="Aus Körpergröße schätzen (≈ 29 %)">schätzen</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="in-arm">Armlänge <span class="hint">(cm, Schulter bis Handwurzel)</span></label>
+        <div class="auto-row">
+          <input id="in-arm" type="number" min="45" max="80" step="0.5" value="59" />
+          <button id="auto-arm" title="Aus Körpergröße schätzen (≈ 33 %)">schätzen</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Fit-Stil <span class="hint">(Spacer &amp; Vorbau)</span></label>
+        <div class="seg" id="style-seg">
+          <button data-style="komfort">Komfort</button>
+          <button data-style="sport" class="active">Sportlich</button>
+          <button data-style="aggressiv">Aggressiv</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom: 14px;">
+      <h2>2 · Rennrad wählen</h2>
+      <div class="field combo">
+        <label for="bike-search">Modell suchen</label>
+        <input id="bike-search" type="text" placeholder="z. B. Canyon, TCR, Madone …" autocomplete="off" />
+        <div class="combo-list" id="bike-list"></div>
+      </div>
+      <div class="field">
+        <label>Rahmengröße <span class="hint">(★ = Empfehlung für deine Größe)</span></label>
+        <div class="sizes" id="size-btns"></div>
+        <div class="reco-note" id="reco-note"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>3 · Vergleich (optional)</h2>
+      <div class="field combo">
+        <label for="cmp-search">Zweites Rad überlagern</label>
+        <input id="cmp-search" type="text" placeholder="Modell suchen oder leer lassen" autocomplete="off" />
+        <div class="combo-list" id="cmp-list"></div>
+      </div>
+      <div class="cmp-delta" id="cmp-delta"></div>
+    </div>
+  </aside>
+
+  <main class="viz-panel">
+    <div class="panel">
+      <div class="viz-head">
+        <div class="title" id="viz-title"></div>
+        <div class="legend" id="viz-legend"></div>
+      </div>
+      <svg id="viz" viewBox="0 0 1200 700" role="img" aria-label="Seitliche Darstellung der Sitzposition"></svg>
+      <div style="height:12px"></div>
+      <div class="metrics" id="metrics"></div>
+      <div style="height:12px"></div>
+      <div class="assess" id="assess"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Original-Geometrie <span id="geo-model" style="text-transform:none;letter-spacing:0;"></span></h2>
+      <div class="geo-wrap"><table class="geo" id="geo-table"></table></div>
+      <div class="src" id="geo-src"></div>
+    </div>
+  </main>
+</div>
+
+<footer class="app" id="app-footer"></footer>
+
+<script src="bikes-data.js"></script>
+<script>
+"use strict";
+/* ================================================================
+   RoadFit – Berechnung & Zeichnung
+   Koordinatensystem: Tretlager (BB) = (0,0), x nach vorn, y nach oben, mm.
+   ================================================================ */
+
+const DB = window.BIKE_DATA;
+const WHEEL_R = 336;      // 700c mit 28-mm-Reifen (Radius, mm)
+const CRANK = 172.5;      // Kurbellänge mm
+const DEG = Math.PI / 180;
+
+const FIT_STYLES = {
+  komfort:   { spacer: 35, stemLen: 90,  stemAng: 7,   name: "Komfort" },
+  sport:     { spacer: 20, stemLen: 100, stemAng: -6,  name: "Sportlich" },
+  aggressiv: { spacer: 5,  stemLen: 110, stemAng: -12, name: "Aggressiv" }
+};
+
+const state = {
+  bikeId: "canyon-ultimate",
+  sizeIdx: null,          // null = automatisch empfehlen
+  cmpBikeId: null,
+  style: "sport"
+};
+
+/* ---------- Hilfsfunktionen ---------- */
+const $ = (sel) => document.querySelector(sel);
+const fmt = (v, unit = "", digits = 0) =>
+  (Math.round(v * 10 ** digits) / 10 ** digits).toLocaleString("de-DE") + unit;
+
+function circleIntersect(p1, r1, p2, r2, pickHighY) {
+  // Schnittpunkte zweier Kreise; wählt Lösung mit größerem/kleinerem y.
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const d = Math.hypot(dx, dy);
+  if (d === 0) return null;
+  if (d > r1 + r2 || d < Math.abs(r1 - r2)) return null;
+  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+  const mx = p1.x + (a * dx) / d, my = p1.y + (a * dy) / d;
+  const s1 = { x: mx + (h * dy) / d, y: my - (h * dx) / d };
+  const s2 = { x: mx - (h * dy) / d, y: my + (h * dx) / d };
+  return (s1.y > s2.y) === !!pickHighY ? s1 : s2;
+}
+
+function getBike(id) { return DB.bikes.find((b) => b.id === id); }
+
+function recommendSizeIdx(bike, heightCm) {
+  let best = 0, bestScore = Infinity;
+  bike.sizes.forEach((s, i) => {
+    if (heightCm >= s.minH && heightCm <= s.maxH) {
+      const score = Math.abs(heightCm - (s.minH + s.maxH) / 2);
+      if (score < bestScore) { bestScore = score; best = i; }
+    }
+  });
+  if (bestScore === Infinity) {
+    bike.sizes.forEach((s, i) => {
+      const score = Math.abs(heightCm - (s.minH + s.maxH) / 2) + 100;
+      if (score < bestScore) { bestScore = score; best = i; }
+    });
+  }
+  return best;
+}
+
+/* ---------- Kern: Rahmen- & Fahrergeometrie ---------- */
+function computeFrame(size, style) {
+  const sta = size.sta * DEG, hta = size.hta * DEG;
+  const axleY = size.bbDrop;
+  const rearAxle = { x: -Math.sqrt(Math.max(1, size.cs ** 2 - size.bbDrop ** 2)), y: axleY };
+  const frontAxle = { x: rearAxle.x + size.wb, y: axleY };
+  const htTop = { x: size.reach, y: size.stack };
+  const htLen = Math.min(250, Math.max(90, (size.stack - 405) / Math.sin(hta)));
+  const htBot = { x: htTop.x + htLen * Math.cos(hta), y: htTop.y - htLen * Math.sin(hta) };
+  // Sitzrohr-Oberkante (für Ober-/Sitzrohr-Zeichnung)
+  const stlEff = size.stl || (size.stack * 0.78) / Math.sin(sta);
+  const stTop = { x: -stlEff * Math.cos(sta), y: stlEff * Math.sin(sta) };
+
+  const fs = FIT_STYLES[style];
+  const u = { x: -Math.cos(hta), y: Math.sin(hta) };            // Lenkachse nach oben
+  const clamp = { x: htTop.x + u.x * (fs.spacer + 20), y: htTop.y + u.y * (fs.spacer + 20) };
+  const rise = (90 - size.hta + fs.stemAng) * DEG;              // Vorbauwinkel zur Horizontalen
+  const stemTip = { x: clamp.x + fs.stemLen * Math.cos(rise), y: clamp.y + fs.stemLen * Math.sin(rise) };
+  const hood = { x: stemTip.x + 78, y: stemTip.y + 8 };         // Griffposition auf den Hoods
+  const drop = { x: stemTip.x + 55, y: stemTip.y - 128 };       // Unterlenker (nur Zeichnung)
+  return { sta, hta, rearAxle, frontAxle, htTop, htBot, stTop, clamp, stemTip, hood, dropBar: drop };
+}
+
+function computeRider(size, frame, body) {
+  const H = body.height * 10, ins = body.inseam * 10;
+  const torso = body.torso * 10;
+  const arm = body.arm * 10 + 60;                // + Hand bis Griffmitte
+  const femur = 0.245 * H, shank = 0.285 * H;    // anthropometrische Segmentlängen
+
+  const saddleH = 0.883 * ins;                   // Sattelhöhe (LeMond-Formel), BB → Satteloberkante
+  const saddle = { x: -saddleH * Math.cos(frame.sta), y: saddleH * Math.sin(frame.sta) };
+  const hip = saddle;
+
+  // Schulter: Schnitt aus Torso-Kreis (Hüfte) und Arm-Kreis (Griff)
+  const grip = frame.hood;
+  const dHG = Math.hypot(grip.x - hip.x, grip.y - hip.y);
+  let stretched = false;
+  let shoulder = circleIntersect(hip, torso, grip, arm * 0.97, true);
+  if (!shoulder) {
+    stretched = true;
+    const f = torso / (torso + arm * 0.97);
+    shoulder = { x: hip.x + (grip.x - hip.x) * f, y: hip.y + (grip.y - hip.y) * f + 20 };
+  }
+  const elbow =
+    circleIntersect(shoulder, arm * 0.55, grip, arm * 0.49, false) ||
+    { x: (shoulder.x + grip.x) / 2, y: (shoulder.y + grip.y) / 2 - 15 };
+
+  const tdir = { x: shoulder.x - hip.x, y: shoulder.y - hip.y };
+  const tlen = Math.hypot(tdir.x, tdir.y) || 1;
+  const head = { x: shoulder.x + (tdir.x / tlen) * 168, y: shoulder.y + (tdir.y / tlen) * 168 };
+
+  // Beine: nahes Bein Kurbel vorn-unten, fernes Bein gegenüber
+  const legs = [];
+  for (const ang of [-25, 155]) {
+    const pedal = { x: CRANK * Math.cos(ang * DEG), y: CRANK * Math.sin(ang * DEG) };
+    const knee =
+      circleIntersect(hip, femur, pedal, shank, false) ||
+      { x: (hip.x + pedal.x) / 2 + 60, y: (hip.y + pedal.y) / 2 };
+    if (knee.x < (hip.x + pedal.x) / 2) knee.x = (hip.x + pedal.x) / 2 + 40; // Knie zeigt nach vorn
+    legs.push({ pedal, knee, near: ang === -25 });
+  }
+
+  // Kennzahlen
+  const pedalBDC = { x: 0, y: -CRANK };
+  const dBDC = Math.hypot(hip.x - pedalBDC.x, hip.y - pedalBDC.y);
+  let kneeFlex = null;
+  const cosK = (femur ** 2 + shank ** 2 - dBDC ** 2) / (2 * femur * shank);
+  if (cosK >= -1 && cosK <= 1) kneeFlex = 180 - Math.acos(cosK) / DEG;
+
+  const torsoAngle = Math.atan2(tdir.y, tdir.x) / DEG;
+  const saddleDrop = saddle.y - frame.clamp.y;
+
+  return {
+    saddle, hip, shoulder, elbow, head, grip, legs,
+    saddleH, torsoAngle, saddleDrop, kneeFlex, stretched,
+    reachSaddleGrip: dHG
+  };
+}
+
+/* ---------- SVG-Zeichnung ---------- */
+const NS = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) {
+  const n = document.createElementNS(NS, name);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+function drawScene(svg, scenes) {
+  svg.innerHTML = "";
+  // Gemeinsamen Bildausschnitt bestimmen
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const sc of scenes) {
+    const f = sc.frame, r = sc.rider;
+    minX = Math.min(minX, f.rearAxle.x - WHEEL_R - 40);
+    maxX = Math.max(maxX, f.frontAxle.x + WHEEL_R + 40);
+    minY = Math.min(minY, f.rearAxle.y - WHEEL_R - 30);
+    maxY = Math.max(maxY, r.head.y + 140, f.clamp.y + 80);
+  }
+  const w = maxX - minX, h = maxY - minY;
+  svg.setAttribute("viewBox", `0 0 ${w.toFixed(0)} ${h.toFixed(0)}`);
+  // y-Achse spiegeln (SVG-y zeigt nach unten)
+  const root = el("g", { transform: `translate(${(-minX).toFixed(1)}, ${maxY.toFixed(1)}) scale(1,-1)` }, svg);
+
+  // Boden
+  const groundY = scenes[0].frame.rearAxle.y - WHEEL_R;
+  el("line", { x1: minX, y1: groundY, x2: maxX, y2: groundY, stroke: "#cbd5e1", "stroke-width": 3 }, root);
+
+  for (let i = scenes.length - 1; i >= 0; i--) drawBikeAndRider(root, scenes[i]);
+}
+
+function drawBikeAndRider(root, sc) {
+  const { frame: f, rider: r, color, ghost } = sc;
+  const g = el("g", { opacity: ghost ? 0.42 : 1 }, root);
+  const fw = ghost ? 7 : 9;
+  const line = (p, q, sw, col, cap = "round", dash) => {
+    const a = { x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: col, "stroke-width": sw, "stroke-linecap": cap };
+    if (dash) a["stroke-dasharray"] = dash;
+    el("line", a, g);
+  };
+
+  // Räder
+  for (const ax of [f.rearAxle, f.frontAxle]) {
+    el("circle", { cx: ax.x, cy: ax.y, r: WHEEL_R, fill: "none", stroke: "#94a3b8", "stroke-width": 5 }, g);
+    el("circle", { cx: ax.x, cy: ax.y, r: WHEEL_R - 22, fill: "none", stroke: "#cbd5e1", "stroke-width": 2 }, g);
+    el("circle", { cx: ax.x, cy: ax.y, r: 12, fill: "#64748b" }, g);
+  }
+
+  // Rahmen
+  const bb = { x: 0, y: 0 };
+  line(bb, f.stTop, fw, color);                       // Sitzrohr
+  line(bb, f.htBot, fw + 2, color);                   // Unterrohr
+  line(f.stTop, f.htTop, fw, color);                  // Oberrohr
+  line(f.htTop, f.htBot, fw + 3, color);              // Steuerrohr
+  line(f.stTop, f.rearAxle, fw - 2, color);           // Sitzstrebe
+  line(bb, f.rearAxle, fw - 2, color);                // Kettenstrebe
+  line(f.htBot, f.frontAxle, fw - 1, color);          // Gabel
+  el("circle", { cx: 0, cy: 0, r: 16, fill: color }, g); // Tretlager
+
+  // Sattelstütze + Sattel
+  line(f.stTop, { x: r.saddle.x, y: r.saddle.y - 8 }, fw - 3, "#475569");
+  line({ x: r.saddle.x - 130, y: r.saddle.y }, { x: r.saddle.x + 140, y: r.saddle.y }, 14, "#1e293b");
+
+  // Cockpit: Spacer/Vorbau/Lenker
+  line(f.htTop, f.clamp, fw - 2, "#475569");
+  line(f.clamp, f.stemTip, fw - 1, "#334155");
+  line(f.stemTip, { x: f.stemTip.x + 60, y: f.stemTip.y + 5 }, fw - 2, "#1e293b");
+  // Drop-Bar angedeutet
+  const p = `M ${f.stemTip.x} ${f.stemTip.y} C ${f.stemTip.x + 105} ${f.stemTip.y + 10}, ${f.stemTip.x + 115} ${f.stemTip.y - 60}, ${f.dropBar.x} ${f.dropBar.y}`;
+  el("path", { d: p, fill: "none", stroke: "#1e293b", "stroke-width": fw - 3, "stroke-linecap": "round" }, g);
+
+  // Kurbeln + Pedale + Beine
+  const rc = ghost ? "#94a3b8" : "#334155";
+  for (const leg of r.legs) {
+    const lw = leg.near ? 13 : 10;
+    const col = leg.near ? rc : (ghost ? "#b6c2d1" : "#7c8ba1");
+    line(bb, leg.pedal, leg.near ? 8 : 6, leg.near ? "#0f172a" : "#94a3b8"); // Kurbel
+    line({ x: leg.pedal.x - 45, y: leg.pedal.y }, { x: leg.pedal.x + 45, y: leg.pedal.y }, 7, col); // Pedal/Fuß
+    line(r.hip, leg.knee, lw, col);
+    line(leg.knee, { x: leg.pedal.x - 15, y: leg.pedal.y + 8 }, lw - 1, col);
+    el("circle", { cx: leg.knee.x, cy: leg.knee.y, r: 11, fill: col }, g);
+  }
+
+  // Oberkörper, Arme, Kopf
+  line(r.hip, r.shoulder, 15, rc);
+  line(r.shoulder, r.elbow, 11, rc);
+  line(r.elbow, r.grip, 10, rc);
+  el("circle", { cx: r.hip.x, cy: r.hip.y, r: 13, fill: rc }, g);
+  el("circle", { cx: r.shoulder.x, cy: r.shoulder.y, r: 12, fill: rc }, g);
+  el("circle", { cx: r.elbow.x, cy: r.elbow.y, r: 9, fill: rc }, g);
+  el("circle", { cx: r.head.x, cy: r.head.y, r: 90, fill: "none", stroke: rc, "stroke-width": 11 }, g);
+
+  if (!ghost) {
+    // Maßlinien: Sattelüberhöhung
+    const dash = "14 10";
+    line({ x: r.saddle.x - 190, y: r.saddle.y }, { x: f.clamp.x + 80, y: r.saddle.y }, 2.5, "#0ea5e9", "butt", dash);
+    line({ x: f.clamp.x, y: f.clamp.y }, { x: f.clamp.x + 80, y: f.clamp.y }, 2.5, "#0ea5e9", "butt", dash);
+  }
+}
+
+/* ---------- UI: Kennzahlen, Bewertung, Tabelle ---------- */
+function metricCard(k, v, note, cls) {
+  return `<div class="metric"><div class="k">${k}</div><div class="v">${v}</div>${
+    note ? `<div class="d ${cls || ""}">${note}</div>` : ""
+  }</div>`;
+}
+
+function torsoVerdict(a) {
+  if (a >= 50) return { txt: "sehr aufrecht – komfortorientiert", cls: "good" };
+  if (a >= 40) return { txt: "moderat sportlich", cls: "good" };
+  if (a >= 32) return { txt: "sportlich gestreckt", cls: "warn" };
+  return { txt: "sehr aggressiv / racy", cls: "bad" };
+}
+
+function renderMetrics(bike, size, rider, frame, cmp) {
+  const tv = torsoVerdict(rider.torsoAngle);
+  let knee = "–", kneeNote = "", kneeCls = "";
+  if (rider.kneeFlex != null) {
+    knee = fmt(rider.kneeFlex, "°");
+    if (rider.kneeFlex < 25) { kneeNote = "Bein fast gestreckt – Sattel ggf. zu hoch"; kneeCls = "warn"; }
+    else if (rider.kneeFlex > 40) { kneeNote = "stark gebeugt – Sattel ggf. zu niedrig"; kneeCls = "warn"; }
+    else { kneeNote = "im Idealbereich (25–40°)"; kneeCls = "good"; }
+  }
+  $("#metrics").innerHTML =
+    metricCard("Empf. Sattelhöhe", fmt(rider.saddleH / 10, " cm", 1), "0,883 × Schrittlänge (BB → Satteloberkante)") +
+    metricCard("Sattelüberhöhung", fmt(rider.saddleDrop / 10, " cm", 1),
+      rider.saddleDrop < 0 ? "Lenker über Sattelniveau" : "Sattel über Lenkerklemmung", rider.saddleDrop / 10 > 10 ? "warn" : "") +
+    metricCard("Rumpfwinkel", fmt(rider.torsoAngle, "°"), tv.txt, tv.cls) +
+    metricCard("Kniewinkel (unten)", knee, kneeNote, kneeCls) +
+    metricCard("Stack / Reach", `${size.stack} / ${size.reach} <small>mm</small>`, "STR " + fmt(size.stack / size.reach, "", 2)) +
+    metricCard("Abstand Sattel–Griff", fmt(rider.reachSaddleGrip / 10, " cm", 1), "Hüfte bis Hoods");
+
+  const warnings = [];
+  if (rider.stretched) warnings.push("Cockpit für deine Maße sehr lang – kleinere Größe oder kürzeren Vorbau prüfen.");
+  if (rider.kneeFlex != null && (rider.kneeFlex < 22 || rider.kneeFlex > 45))
+    warnings.push("Sattelhöhe außerhalb des üblichen Bereichs – Schrittlänge prüfen.");
+  const catTxt = { Race: "klassisches Race-Bike", Aero: "Aero-Race-Bike", Endurance: "Endurance-/Komfortgeometrie" }[bike.category];
+  $("#assess").innerHTML =
+    `<strong>Einschätzung:</strong> ${bike.brand} ${bike.model} (${catTxt}), Größe <strong>${size.label}</strong> – ` +
+    `dein Rumpfwinkel wäre ca. <strong>${fmt(rider.torsoAngle, "°")}</strong> (${tv.txt}), ` +
+    `Sattelüberhöhung ca. <strong>${fmt(rider.saddleDrop / 10, " cm", 1)}</strong>.` +
+    (warnings.length ? `<ul>${warnings.map((w) => `<li>${w}</li>`).join("")}</ul>` : "");
+}
+
+function renderGeoTable(bike, selIdx) {
+  const cols = [
+    ["label", "Größe"], ["minH", "Körpergröße"], ["stack", "Stack"], ["reach", "Reach"],
+    ["sta", "Sitzwinkel"], ["hta", "Lenkwinkel"], ["stl", "Sitzrohr"], ["tt", "Oberrohr"],
+    ["cs", "Kettenstrebe"], ["wb", "Radstand"], ["bbDrop", "BB-Drop"]
+  ].filter(([k]) => k === "label" || k === "minH" || bike.sizes.some((s) => s[k] != null));
+  let html = "<tr>" + cols.map(([, t]) => `<th>${t}</th>`).join("") + "</tr>";
+  bike.sizes.forEach((s, i) => {
+    html += `<tr class="${i === selIdx ? "hl" : ""}">` + cols.map(([k]) => {
+      if (k === "label") return `<td>${s.label}</td>`;
+      if (k === "minH") return `<td>${s.minH}–${s.maxH} cm</td>`;
+      let v = s[k];
+      if (v == null) return "<td>–</td>";
+      if (k === "sta" || k === "hta") v = fmt(v, "°", 2);
+      else v = fmt(v, " mm", 1);
+      return `<td>${v}</td>`;
+    }).join("") + "</tr>";
+  });
+  $("#geo-table").innerHTML = html;
+  $("#geo-model").textContent = `– ${bike.brand} ${bike.model} (${bike.year})`;
+  $("#geo-src").innerHTML =
+    `Quelle: <a href="${bike.source.url}" target="_blank" rel="noopener">${bike.source.label}</a> · ` +
+    `Datenstand ${new Date(DB.retrieved).toLocaleDateString("de-DE")} · ${DB.disclaimer}`;
+}
+
+function renderCompareDelta(main, cmp) {
+  const box = $("#cmp-delta");
+  if (!cmp) { box.innerHTML = ""; return; }
+  const rows = [
+    ["Rumpfwinkel", fmt(main.rider.torsoAngle, "°"), fmt(cmp.rider.torsoAngle, "°")],
+    ["Sattelüberhöhung", fmt(main.rider.saddleDrop / 10, " cm", 1), fmt(cmp.rider.saddleDrop / 10, " cm", 1)],
+    ["Stack", main.size.stack + " mm", cmp.size.stack + " mm"],
+    ["Reach", main.size.reach + " mm", cmp.size.reach + " mm"],
+    ["Radstand", main.size.wb + " mm", cmp.size.wb + " mm"]
+  ];
+  box.innerHTML =
+    `<table><tr><th></th><th class="pill-a">${main.bike.brand} ${main.bike.model} (${main.size.label})</th>` +
+    `<th class="pill-b">${cmp.bike.brand} ${cmp.bike.model} (${cmp.size.label})</th></tr>` +
+    rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("") + "</table>";
+}
+
+/* ---------- Such-Dropdown (Combobox) ---------- */
+function setupCombo(inputSel, listSel, onPick, allowEmpty) {
+  const input = $(inputSel), list = $(listSel);
+  let items = [];
+  function render(q) {
+    const query = (q || "").trim().toLowerCase();
+    const groups = new Map();
+    DB.bikes
+      .filter((b) => !query || `${b.brand} ${b.model} ${b.category}`.toLowerCase().includes(query))
+      .forEach((b) => {
+        if (!groups.has(b.brand)) groups.set(b.brand, []);
+        groups.get(b.brand).push(b);
+      });
+    list.innerHTML = "";
+    items = [];
+    if (allowEmpty) {
+      const d = document.createElement("div");
+      d.className = "combo-item"; d.innerHTML = "<em>— kein Vergleichsrad —</em>";
+      d.addEventListener("mousedown", (e) => { e.preventDefault(); pick(null); });
+      list.appendChild(d);
+    }
+    if (!groups.size) {
+      const d = document.createElement("div");
+      d.className = "combo-empty"; d.textContent = "Kein Modell gefunden.";
+      list.appendChild(d);
+    }
+    for (const [brand, bikes] of groups) {
+      const gh = document.createElement("div");
+      gh.className = "combo-group"; gh.textContent = brand;
+      list.appendChild(gh);
+      for (const b of bikes) {
+        const d = document.createElement("div");
+        d.className = "combo-item";
+        d.innerHTML = `<span>${b.brand} <strong>${b.model}</strong> <span style="color:var(--muted)">(${b.year})</span></span>` +
+                      `<span class="cat ${b.category}">${b.category}</span>`;
+        d.addEventListener("mousedown", (e) => { e.preventDefault(); pick(b); });
+        list.appendChild(d);
+        items.push({ el: d, bike: b });
+      }
+    }
+  }
+  function pick(bike) {
+    input.value = bike ? `${bike.brand} ${bike.model}` : "";
+    list.classList.remove("open");
+    onPick(bike ? bike.id : null);
+  }
+  input.addEventListener("focus", () => { render(""); list.classList.add("open"); input.select(); });
+  input.addEventListener("input", () => { render(input.value); list.classList.add("open"); });
+  input.addEventListener("blur", () => setTimeout(() => list.classList.remove("open"), 120));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && items.length) { pick(items[0].bike); input.blur(); }
+    if (e.key === "Escape") list.classList.remove("open");
+  });
+  return { setValue: (bike) => { input.value = bike ? `${bike.brand} ${bike.model}` : ""; } };
+}
+
+/* ---------- Haupt-Update ---------- */
+function readBody() {
+  return {
+    height: +$("#in-height").value || 178,
+    inseam: +$("#in-inseam").value || 84,
+    torso: +$("#in-torso").value || 52,
+    arm: +$("#in-arm").value || 59
+  };
+}
+
+function buildScene(bikeId, sizeIdx, body, color, ghost) {
+  const bike = getBike(bikeId);
+  const idx = sizeIdx != null ? sizeIdx : recommendSizeIdx(bike, body.height);
+  const size = bike.sizes[idx];
+  const frame = computeFrame(size, state.style);
+  const rider = computeRider(size, frame, body);
+  return { bike, size, idx, frame, rider, color, ghost };
+}
+
+function update() {
+  const body = readBody();
+  const bike = getBike(state.bikeId);
+  const recoIdx = recommendSizeIdx(bike, body.height);
+  const selIdx = state.sizeIdx != null ? state.sizeIdx : recoIdx;
+
+  const main = buildScene(state.bikeId, selIdx, body, getComputedStyle(document.documentElement).getPropertyValue("--bike-a").trim() || "#0e7490", false);
+  let cmp = null;
+  if (state.cmpBikeId && state.cmpBikeId !== state.bikeId) {
+    cmp = buildScene(state.cmpBikeId, null, body, getComputedStyle(document.documentElement).getPropertyValue("--bike-b").trim() || "#d97706", true);
+  }
+
+  // Größen-Buttons
+  const sb = $("#size-btns");
+  sb.innerHTML = "";
+  bike.sizes.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    if (i === selIdx) b.classList.add("sel");
+    if (i === recoIdx) { b.classList.add("reco"); b.innerHTML += '<span class="star">★</span>'; }
+    b.title = `Empfohlen für ${s.minH}–${s.maxH} cm`;
+    b.addEventListener("click", () => { state.sizeIdx = i; update(); });
+    sb.appendChild(b);
+  });
+  $("#reco-note").textContent =
+    `Empfehlung bei ${body.height} cm: Größe ${bike.sizes[recoIdx].label} (${bike.sizes[recoIdx].minH}–${bike.sizes[recoIdx].maxH} cm)` +
+    (selIdx !== recoIdx ? " – aktuell manuell abweichend gewählt." : ".");
+
+  // Titel + Legende
+  $("#viz-title").innerHTML =
+    `${main.bike.brand} ${main.bike.model} <small>· Größe ${main.size.label} · ${FIT_STYLES[state.style].name}-Setup</small>`;
+  $("#viz-legend").innerHTML =
+    `<span><span class="dot" style="background:var(--bike-a)"></span>${main.bike.brand} ${main.bike.model}</span>` +
+    (cmp ? `<span><span class="dot" style="background:var(--bike-b)"></span>${cmp.bike.brand} ${cmp.bike.model} (${cmp.size.label})</span>` : "");
+
+  drawScene($("#viz"), cmp ? [main, cmp] : [main]);
+  renderMetrics(main.bike, main.size, main.rider, main.frame, cmp);
+  renderGeoTable(main.bike, selIdx);
+  renderCompareDelta(main, cmp);
+  saveState();
+}
+
+/* ---------- Persistenz & Events ---------- */
+function saveState() {
+  try {
+    localStorage.setItem("roadfit", JSON.stringify({
+      state, body: readBody()
+    }));
+  } catch (e) { /* Storage nicht verfügbar */ }
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem("roadfit");
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.state && getBike(saved.state.bikeId)) Object.assign(state, saved.state);
+    if (saved.body) {
+      $("#in-height").value = saved.body.height;
+      $("#in-inseam").value = saved.body.inseam;
+      $("#in-torso").value = saved.body.torso;
+      $("#in-arm").value = saved.body.arm;
+    }
+  } catch (e) { /* ignorieren */ }
+}
+
+function init() {
+  loadState();
+
+  for (const id of ["#in-height", "#in-inseam", "#in-torso", "#in-arm"]) {
+    $(id).addEventListener("input", update);
+  }
+  $("#auto-inseam").addEventListener("click", () => { $("#in-inseam").value = (readBody().height * 0.47).toFixed(1); update(); });
+  $("#auto-torso").addEventListener("click", () => { $("#in-torso").value = (readBody().height * 0.29).toFixed(1); update(); });
+  $("#auto-arm").addEventListener("click", () => { $("#in-arm").value = (readBody().height * 0.33).toFixed(1); update(); });
+
+  $("#style-seg").querySelectorAll("button").forEach((b) => {
+    if (b.dataset.style === state.style) b.classList.add("active"); else b.classList.remove("active");
+    b.addEventListener("click", () => {
+      state.style = b.dataset.style;
+      $("#style-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+      update();
+    });
+  });
+
+  const mainCombo = setupCombo("#bike-search", "#bike-list", (id) => {
+    if (id) { state.bikeId = id; state.sizeIdx = null; update(); }
+  }, false);
+  const cmpCombo = setupCombo("#cmp-search", "#cmp-list", (id) => {
+    state.cmpBikeId = id; update();
+  }, true);
+  mainCombo.setValue(getBike(state.bikeId));
+  if (state.cmpBikeId) cmpCombo.setValue(getBike(state.cmpBikeId));
+
+  const srcLinks = DB.bikes.map((b) => `<a href="${b.source.url}" target="_blank" rel="noopener">${b.brand} ${b.model}</a>`).join(" · ");
+  $("#app-footer").innerHTML =
+    `<strong>Datenquellen (Hersteller):</strong> ${srcLinks}<br/>` +
+    `Geometrie-Datenstand: ${new Date(DB.retrieved).toLocaleDateString("de-DE")}. ${DB.disclaimer} ` +
+    `Sitzpositions-Berechnung: Sattelhöhe 0,883 × Schrittlänge, anthropometrische Segmentlängen nach Winter; ` +
+    `Cockpit-Annahmen je Fit-Stil (Spacer/Vorbau). Ersetzt kein professionelles Bikefitting.`;
+
+  update();
+}
+init();
+</script>
+</body>
+</html>
